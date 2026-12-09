@@ -24,15 +24,16 @@ titles) is **LoopNotes**.
 | **View mode** | Tab for working through the loop: see the active item, move next/previous, add and delete notes. |
 | **Manage mode** | Tab for maintaining the loop: add, rename, delete and reorder items; import and export data. |
 
-There is one loop per install. There are no accounts, sync or sharing beyond
-manual export and import.
+The user can keep several loops, called **lists** (06-multiple-lists.md).
+There are no accounts, sync or sharing beyond manual export and import.
 
 ## App shell
 
 ### APP-01 Single screen with two tabs
 Status: Implemented
 
-The app shows one screen titled **LoopNotes** with a bottom navigation bar
+The app shows one screen whose app bar shows the current list's name
+(LIST-02) and a menu of list actions, with a bottom navigation bar
 containing two tabs: **View** (eye icon) and **Manage** (list icon).
 
 Acceptance:
@@ -70,7 +71,7 @@ no dark mode or user-selectable theme.
 
 ## Out of scope today
 
-Not supported in the current build: multiple loops, editing a note, search,
+Not supported in the current build: moving items between lists, editing a note, search,
 reminders or notifications, cloud sync and undo.
 
 ## Code layout and tests

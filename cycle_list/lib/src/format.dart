@@ -8,3 +8,6 @@ String formatTimestamp(DateTime t) {
 
 /// "1 item", "3 items" (ITEM-06).
 String itemCountLabel(int n) => n == 1 ? '1 item' : '$n items';
+
+/// "1 list", "3 lists".
+String listCountLabel(int n) => n == 1 ? '1 list' : '$n lists';

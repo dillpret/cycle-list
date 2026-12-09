@@ -57,7 +57,7 @@ void main() {
       await c.load();
       c.cycleNext();
       await pumpEventQueue();
-      expect(jsonDecode(storage.data!)['activeIndex'], 1);
+      expect(jsonDecode(storage.data!)['lists'][0]['activeIndex'], 1);
     });
   });
 
@@ -163,6 +163,82 @@ void main() {
     test('rejects non-object JSON', () {
       expect(() => LoopController.parse('[]'), throwsFormatException);
       expect(() => LoopController.parse('nope'), throwsFormatException);
+    });
+  });
+
+  group('lists (LIST-*)', () {
+    test('seed has one list', () async {
+      final c = LoopController(MemoryStorage());
+      await c.load();
+      expect(c.lists.single.name, 'My list');
+    });
+
+    test('create selects the new empty list; each list keeps its own state',
+        () async {
+      final c = await controllerWith(['A', 'B'], active: 1);
+      final first = c.currentList!.id;
+      c.createList('  Gym  ');
+      c.createList(' ');
+      expect(c.lists.map((l) => l.name), ['My list', 'Gym']);
+      expect(c.currentListName, 'Gym');
+      expect(c.items, isEmpty);
+      c.addItem('Legs');
+      c.selectList(first);
+      expect(activeTitle(c), 'B');
+    });
+
+    test('rename', () async {
+      final c = await controllerWith(['A']);
+      c.renameList(c.currentList!.id, ' Friends ');
+      c.renameList(c.currentList!.id, '');
+      expect(c.currentListName, 'Friends');
+    });
+
+    test('delete selects a neighbour, never the last list', () async {
+      final c = await controllerWith(['A']);
+      final only = c.currentList!.id;
+      c.deleteList(only);
+      expect(c.lists, hasLength(1));
+      c.createList('Two');
+      c.createList('Three');
+      final two = c.lists[1].id;
+      c.selectList(two);
+      c.deleteList(two);
+      expect(c.lists.map((l) => l.name), ['My list', 'Three']);
+      expect(c.currentListName, 'Three');
+      c.deleteList(c.currentList!.id);
+      expect(c.currentListName, 'My list');
+    });
+
+    test('reorder lists', () async {
+      final c = await controllerWith([]);
+      c.createList('B');
+      c.createList('C');
+      c.reorderList(2, 0);
+      expect(c.lists.map((l) => l.name), ['C', 'My list', 'B']);
+      expect(c.currentListName, 'C');
+    });
+
+    test('selected list is saved', () async {
+      final storage = MemoryStorage();
+      final c = LoopController(storage);
+      await c.load();
+      c.createList('Two');
+      await pumpEventQueue();
+      final reloaded = LoopController(storage);
+      await reloaded.load();
+      expect(reloaded.currentListName, 'Two');
+    });
+
+    test('import as new lists keeps existing ones (IO-07)', () async {
+      final c = await controllerWith(['A']);
+      final other = await controllerWith(['X', 'Y']);
+      other.renameList(other.currentList!.id, 'Imported');
+      await c.addLists(LoopController.parse(other.exportJson()));
+      expect(c.lists.map((l) => l.name), ['My list', 'Imported']);
+      expect(c.lists.map((l) => l.id).toSet(), hasLength(2));
+      expect(c.currentListName, 'Imported');
+      expect(c.items.map((e) => e.title), ['X', 'Y']);
     });
   });
 }

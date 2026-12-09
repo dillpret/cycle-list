@@ -1,6 +1,6 @@
 # 03 Manage mode
 
-Manage mode is for maintaining the loop. It shows **Export** and **Import**
+Manage mode is for maintaining the current list's items. It shows **Export** and **Import**
 buttons at the top (see [04-import-export.md](04-import-export.md)), then the
 list of items.
 
@@ -20,7 +20,7 @@ The active item is not highlighted in this list.
 Status: Implemented
 
 Between the Export/Import buttons and the list, Manage mode shows how many
-items are in the loop: *"0 items"*, *"1 item"*, *"5 items"*. It updates as
+items are in the current list: *"0 items"*, *"1 item"*, *"5 items"*. It updates as
 items are added or deleted.
 
 ### ITEM-02 Add item

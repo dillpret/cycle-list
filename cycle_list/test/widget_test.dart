@@ -80,4 +80,20 @@ void main() {
     expect(c.items.map((e) => e.title), ['B']);
     expect(find.text('1 item'), findsOneWidget);
   });
+
+  testWidgets('switch lists from the title (LIST-02)', (tester) async {
+    final c = await pumpApp(tester);
+    c.createList('Gym');
+    c.addItem('Legs');
+    await tester.pump();
+    expect(find.text('Legs'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('list-picker')));
+    await tester.pumpAndSettle();
+    expect(find.text('2 lists'), findsOneWidget);
+    await tester.tap(find.text('My list'));
+    await tester.pumpAndSettle();
+    expect(c.currentListName, 'My list');
+    expect(find.text('Item 1'), findsOneWidget);
+  });
 }

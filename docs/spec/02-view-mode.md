@@ -1,12 +1,13 @@
 # 02 View mode
 
-View mode is the default tab. It shows the active item and its notes.
+View mode is the default tab. It shows the current list's active item and
+its notes.
 
 ### VIEW-01 Empty loop
 Status: Implemented
 
-When there are no items, View mode shows only the message
-*"No items available. Please add items in manage mode."*
+When the current list has no items, View mode shows only the message
+*"No items in this list. Add some in Manage."*
 
 ### VIEW-02 Active item header
 Status: Implemented
