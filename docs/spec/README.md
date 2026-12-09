@@ -21,7 +21,7 @@ spec stays honest about the current build.
 | [04-import-export.md](04-import-export.md) | Backup and restore of all data |
 | [05-build-pipeline.md](05-build-pipeline.md) | GitHub Actions APK build, signing and releases |
 | [06-multiple-lists.md](06-multiple-lists.md) | Several named lists, switching, list management |
-| [07-google-drive-backup.md](07-google-drive-backup.md) | Sign in with Google, back up and restore via Drive |
+| [07-google-drive-backup.md](07-google-drive-backup.md) | Automatic backup to a linked file in Google Drive |
 | [08-design.md](08-design.md) | Catppuccin themes, type, layout and motion |
 | [known-issues.md](known-issues.md) | Current behaviour that is probably unintended |
 | [_feature-template.md](_feature-template.md) | Template for new feature specs |
