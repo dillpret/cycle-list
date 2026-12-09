@@ -5,48 +5,72 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 
+import 'src/backup_file.dart';
+import 'src/drive_backup.dart';
 import 'src/format.dart';
 import 'src/loop_controller.dart';
 import 'src/models.dart';
 import 'src/storage.dart';
 
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
   final controller = LoopController(LoopStorage.platformDefault());
-  runApp(LoopNotesApp(controller: controller));
-  controller.load();
+  final drive = DriveBackupController(controller);
+  runApp(LoopNotesApp(controller: controller, drive: drive));
+  controller.load().then((_) => drive.init());
 }
 
 /// The root widget of the application.
 class LoopNotesApp extends StatelessWidget {
-  const LoopNotesApp({super.key, required this.controller});
+  const LoopNotesApp({super.key, required this.controller, this.drive});
 
   final LoopController controller;
+  final DriveBackupController? drive;
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'LoopNotes',
       theme: ThemeData(colorSchemeSeed: Colors.blue),
-      home: HomePage(controller: controller),
+      home: HomePage(controller: controller, drive: drive),
     );
   }
 }
 
 /// The single screen with View and Manage tabs (APP-01).
 class HomePage extends StatefulWidget {
-  const HomePage({super.key, required this.controller});
+  const HomePage({super.key, required this.controller, this.drive});
 
   final LoopController controller;
+  final DriveBackupController? drive;
 
   @override
   State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> {
+class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   int _tab = 0; // 0: View, 1: Manage
   bool _warnedUnreadable = false;
 
   LoopController get c => widget.controller;
+  DriveBackupController? get drive => widget.drive;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) drive?.onAppPaused();
+  }
 
   void _snack(String text) {
     ScaffoldMessenger.of(context)
@@ -59,6 +83,7 @@ class _HomePageState extends State<HomePage> {
     required String title,
     required String body,
     required String action,
+    bool destructive = true,
   }) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -221,6 +246,11 @@ class _HomePageState extends State<HomePage> {
       debugPrint('Error reading import source: $e');
     }
     if (!mounted) return;
+    await _applyImport(text);
+  }
+
+  /// Parses imported text and asks how to apply it (IO-05, IO-07).
+  Future<void> _applyImport(String? text) async {
     if (text == null || text.trim().isEmpty) {
       _snack('No valid data found to import.');
       return;
@@ -235,11 +265,21 @@ class _HomePageState extends State<HomePage> {
       return;
     }
 
+    final mode = await _chooseImportMode(data, title: 'Import data');
+    if (mode == null) return;
+    await _applyMode(mode, data);
+    if (mounted) _snack('Import successful!');
+  }
+
+  /// Asks how to apply imported data: 'add', 'replace', or [keepOption]'s
+  /// 'keep' (IO-07, DRIVE-02). Null if cancelled.
+  Future<String?> _chooseImportMode(AppData data,
+      {required String title, String? keepOption}) {
     final importedItems = data.lists.fold<int>(0, (n, l) => n + l.items.length);
-    final mode = await showDialog<String>(
+    return showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Import data'),
+        title: Text(title),
         content: Text(
           'Found ${listCountLabel(data.lists.length)} with '
           '${itemCountLabel(importedItems)}. You can add them alongside your '
@@ -251,6 +291,11 @@ class _HomePageState extends State<HomePage> {
             onPressed: () => Navigator.pop(context),
             child: const Text('Cancel'),
           ),
+          if (keepOption != null)
+            TextButton(
+              onPressed: () => Navigator.pop(context, 'keep'),
+              child: Text(keepOption),
+            ),
           TextButton(
             onPressed: () => Navigator.pop(context, 'replace'),
             child: const Text('Replace everything'),
@@ -262,14 +307,10 @@ class _HomePageState extends State<HomePage> {
         ],
       ),
     );
-    if (mode == null) return;
-    if (mode == 'add') {
-      await c.addLists(data);
-    } else {
-      await c.replaceAll(data);
-    }
-    if (mounted) _snack('Import successful!');
   }
+
+  Future<void> _applyMode(String mode, AppData data) =>
+      mode == 'add' ? c.addLists(data) : c.replaceAll(data);
 
   Future<void> _newList() async {
     final name = await _promptText(
@@ -374,6 +415,203 @@ class _HomePageState extends State<HomePage> {
           );
         },
       ),
+    );
+  }
+
+  ///////// Google Drive (DRIVE-*) /////////
+
+  Future<void> _driveCreate() async {
+    try {
+      if (await drive!.createFile() && mounted) {
+        _snack(drive!.error ?? 'Backed up to ${drive!.file!.name}');
+      }
+    } catch (e) {
+      debugPrint('Backup file error: $e');
+      if (mounted) _snack("Couldn't create the backup file. Try again.");
+    }
+  }
+
+  /// Link an existing backup file; offer to restore it first (DRIVE-02).
+  Future<void> _driveLinkExisting() async {
+    final (LinkedFile, String)? picked;
+    try {
+      picked = await drive!.pickExisting();
+    } catch (e) {
+      debugPrint('Backup file error: $e');
+      if (mounted) _snack("Couldn't open that file. Try again.");
+      return;
+    }
+    if (picked == null || !mounted) return;
+    final (file, text) = picked;
+    AppData? data;
+    try {
+      if (text.trim().isNotEmpty) data = LoopController.parse(text);
+    } catch (_) {}
+    if (data == null) {
+      final ok = await _confirm(
+        title: 'Use this file?',
+        body: '"${file.name}" has no LoopNotes data. It will be replaced with '
+            'a backup of your lists.',
+        action: 'Use file',
+        destructive: false,
+      );
+      if (ok) await drive!.adopt(file, backUpNow: true);
+      return;
+    }
+    final mode = await _chooseImportMode(data,
+        title: 'Restore from this backup?', keepOption: 'Keep my data');
+    if (mode == null) return;
+    if (mode == 'keep') {
+      await drive!.adopt(file, backUpNow: true);
+    } else {
+      await _applyMode(mode, data);
+      await drive!.adopt(file, backUpNow: true);
+    }
+    if (mounted) _snack('Backing up to ${file.name}');
+  }
+
+  Future<void> _driveRestore() async {
+    final String text;
+    try {
+      text = await drive!.readLinked();
+    } catch (e) {
+      debugPrint('Backup file error: $e');
+      if (mounted) _snack("Couldn't read the backup file.");
+      return;
+    }
+    if (mounted) await _applyImport(text);
+  }
+
+  Future<void> _driveBackupNow() async {
+    if (await drive!.backupNow()) {
+      if (mounted) _snack('Backed up to ${drive!.file!.name}');
+    } else if (mounted && drive!.error != null) {
+      _snack(drive!.error!);
+    }
+  }
+
+  String _driveStatus(DriveBackupController d) => switch (d.state) {
+        BackupState.running => 'Backing up…',
+        BackupState.error => d.error!,
+        BackupState.pending => 'Changes waiting to back up',
+        _ => d.lastBackupAt == null
+            ? 'Not backed up yet'
+            : 'Backed up ${formatTimestamp(d.lastBackupAt!)}',
+      };
+
+  Widget _buildDriveCard() {
+    final d = drive;
+    if (d == null) return const SizedBox.shrink();
+    return ListenableBuilder(
+      listenable: d,
+      builder: (context, _) {
+        if (!d.available) return const SizedBox.shrink();
+        final file = d.file;
+        return Card(
+          key: const Key('drive-card'),
+          margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+            child: file == null
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Back up to Google Drive'),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Pick a file in Google Drive once. LoopNotes keeps it '
+                        'up to date after every change.',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      Wrap(
+                        spacing: 4,
+                        children: [
+                          TextButton.icon(
+                            onPressed: _driveCreate,
+                            icon: const Icon(Icons.add_to_drive_outlined),
+                            label: const Text('Create backup file'),
+                          ),
+                          TextButton.icon(
+                            onPressed: _driveLinkExisting,
+                            icon: const Icon(Icons.folder_open_outlined),
+                            label: const Text('Use existing file'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(switch (d.state) {
+                            BackupState.error => d.unreachable
+                                ? Icons.cloud_off_outlined
+                                : Icons.error_outline,
+                            BackupState.running => Icons.cloud_sync_outlined,
+                            BackupState.pending => Icons.cloud_upload_outlined,
+                            _ => Icons.cloud_done_outlined,
+                          }),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text('${file.name} in ${file.provider}',
+                                    overflow: TextOverflow.ellipsis),
+                                Text(_driveStatus(d),
+                                    key: const Key('drive-status'),
+                                    style:
+                                        Theme.of(context).textTheme.bodySmall),
+                              ],
+                            ),
+                          ),
+                          PopupMenuButton<String>(
+                            tooltip: 'Backup options',
+                            onSelected: (v) => switch (v) {
+                              'choose' => _driveLinkExisting(),
+                              'unlink' => d.unlink(),
+                              _ => null,
+                            },
+                            itemBuilder: (context) => const [
+                              PopupMenuItem(
+                                  value: 'choose',
+                                  child: Text('Choose another file')),
+                              PopupMenuItem(
+                                  value: 'unlink',
+                                  child: Text('Stop backing up')),
+                            ],
+                          ),
+                        ],
+                      ),
+                      Wrap(
+                        spacing: 4,
+                        children: [
+                          if (d.unreachable)
+                            TextButton.icon(
+                              onPressed: _driveLinkExisting,
+                              icon: const Icon(Icons.folder_open_outlined),
+                              label: const Text('Choose file again'),
+                            )
+                          else
+                            TextButton.icon(
+                              onPressed: d.running ? null : _driveBackupNow,
+                              icon: const Icon(Icons.cloud_upload_outlined),
+                              label: const Text('Back up now'),
+                            ),
+                          TextButton.icon(
+                            onPressed: d.running ? null : _driveRestore,
+                            icon: const Icon(Icons.restore),
+                            label: const Text('Restore'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+          ),
+        );
+      },
     );
   }
 
@@ -494,6 +732,7 @@ class _HomePageState extends State<HomePage> {
             ],
           ),
         ),
+        _buildDriveCard(),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
           child: Align(
