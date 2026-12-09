@@ -222,8 +222,13 @@ class LoopController extends ChangeNotifier {
 
   Future<void> _pendingWrite = Future.value();
 
+  /// Increases on every change; used to tell whether a backup is stale.
+  int get revision => _revision;
+  int _revision = 0;
+
   /// Notifies the UI and saves (DATA-06). Writes run one at a time, in order.
   Future<void> _changed() {
+    _revision++;
     notifyListeners();
     final json = exportJson();
     return _pendingWrite = _pendingWrite

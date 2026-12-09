@@ -5,48 +5,71 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 
+import 'src/drive_backup.dart';
 import 'src/format.dart';
 import 'src/loop_controller.dart';
 import 'src/models.dart';
 import 'src/storage.dart';
 
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
   final controller = LoopController(LoopStorage.platformDefault());
-  runApp(LoopNotesApp(controller: controller));
-  controller.load();
+  final drive = DriveBackupController(controller);
+  runApp(LoopNotesApp(controller: controller, drive: drive));
+  controller.load().then((_) => drive.init());
 }
 
 /// The root widget of the application.
 class LoopNotesApp extends StatelessWidget {
-  const LoopNotesApp({super.key, required this.controller});
+  const LoopNotesApp({super.key, required this.controller, this.drive});
 
   final LoopController controller;
+  final DriveBackupController? drive;
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'LoopNotes',
       theme: ThemeData(colorSchemeSeed: Colors.blue),
-      home: HomePage(controller: controller),
+      home: HomePage(controller: controller, drive: drive),
     );
   }
 }
 
 /// The single screen with View and Manage tabs (APP-01).
 class HomePage extends StatefulWidget {
-  const HomePage({super.key, required this.controller});
+  const HomePage({super.key, required this.controller, this.drive});
 
   final LoopController controller;
+  final DriveBackupController? drive;
 
   @override
   State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> {
+class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   int _tab = 0; // 0: View, 1: Manage
   bool _warnedUnreadable = false;
 
   LoopController get c => widget.controller;
+  DriveBackupController? get drive => widget.drive;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) drive?.onAppPaused();
+  }
 
   void _snack(String text) {
     ScaffoldMessenger.of(context)
@@ -221,6 +244,11 @@ class _HomePageState extends State<HomePage> {
       debugPrint('Error reading import source: $e');
     }
     if (!mounted) return;
+    await _applyImport(text);
+  }
+
+  /// Parses imported text and asks how to apply it (IO-05, IO-07).
+  Future<void> _applyImport(String? text) async {
     if (text == null || text.trim().isEmpty) {
       _snack('No valid data found to import.');
       return;
@@ -377,6 +405,134 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  ///////// Google Drive (DRIVE-*) /////////
+
+  Future<void> _driveAction(Future<void> Function() action,
+      {String? done}) async {
+    try {
+      await action();
+      if (done != null && mounted) _snack(done);
+    } catch (e) {
+      debugPrint('Google Drive error: $e');
+      if (mounted) _snack('Google Drive: something went wrong. Try again.');
+    }
+  }
+
+  Future<void> _driveRestore() async {
+    final String? json;
+    try {
+      json = await drive!.fetchBackup();
+    } catch (e) {
+      debugPrint('Google Drive error: $e');
+      if (mounted) _snack('Google Drive: something went wrong. Try again.');
+      return;
+    }
+    if (!mounted) return;
+    if (json == null) {
+      _snack('No backup found on Google Drive.');
+      return;
+    }
+    await _applyImport(json);
+  }
+
+  Widget _buildDriveCard() {
+    final d = drive;
+    if (d == null) return const SizedBox.shrink();
+    return ListenableBuilder(
+      listenable: d,
+      builder: (context, _) {
+        if (!d.supported) return const SizedBox.shrink();
+        final last = d.lastBackupAt;
+        return Card(
+          key: const Key('drive-card'),
+          margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+            child: !d.signedIn
+                ? Row(
+                    children: [
+                      const Icon(Icons.cloud_outlined),
+                      const SizedBox(width: 12),
+                      const Expanded(child: Text('Back up to Google Drive')),
+                      TextButton(
+                        onPressed: d.busy
+                            ? null
+                            : () => _driveAction(d.signIn,
+                                done: 'Signed in to Google Drive'),
+                        child: const Text('Sign in'),
+                      ),
+                    ],
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(Icons.cloud_done_outlined),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(d.email!, overflow: TextOverflow.ellipsis),
+                                Text(
+                                  last == null
+                                      ? 'Not backed up yet'
+                                      : 'Last backup ${formatTimestamp(last)}',
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (d.busy)
+                            const Padding(
+                              padding: EdgeInsets.all(12),
+                              child: SizedBox.square(
+                                  dimension: 16,
+                                  child: CircularProgressIndicator(
+                                      strokeWidth: 2)),
+                            ),
+                          PopupMenuButton<String>(
+                            tooltip: 'Google Drive options',
+                            onSelected: (_) => _driveAction(d.signOut),
+                            itemBuilder: (context) => const [
+                              PopupMenuItem(
+                                  value: 'signout', child: Text('Sign out')),
+                            ],
+                          ),
+                        ],
+                      ),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Back up automatically'),
+                        value: d.autoBackup,
+                        onChanged: d.setAutoBackup,
+                      ),
+                      Row(
+                        children: [
+                          TextButton.icon(
+                            onPressed: d.busy
+                                ? null
+                                : () => _driveAction(d.backupNow,
+                                    done: 'Backed up to Google Drive'),
+                            icon: const Icon(Icons.cloud_upload_outlined),
+                            label: const Text('Back up now'),
+                          ),
+                          TextButton.icon(
+                            onPressed: d.busy ? null : _driveRestore,
+                            icon: const Icon(Icons.cloud_download_outlined),
+                            label: const Text('Restore'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+          ),
+        );
+      },
+    );
+  }
+
   ///////// Screens /////////
 
   Widget _buildViewScreen() {
@@ -494,6 +650,7 @@ class _HomePageState extends State<HomePage> {
             ],
           ),
         ),
+        _buildDriveCard(),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
           child: Align(

@@ -25,7 +25,8 @@ titles) is **LoopNotes**.
 | **Manage mode** | Tab for maintaining the loop: add, rename, delete and reorder items; import and export data. |
 
 The user can keep several loops, called **lists** (06-multiple-lists.md).
-There are no accounts, sync or sharing beyond manual export and import.
+There is no sync between devices. Data can be backed up by export and import
+or to Google Drive (07-google-drive-backup.md).
 
 ## App shell
 
