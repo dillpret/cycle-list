@@ -9,7 +9,9 @@ One item is "active" at a time. The user steps forward or backward through the
 loop and records timestamped notes on whichever item is active.
 
 The app was originally called *cycle list*, which is still the name of the
-repository and the Flutter package (`cycle_list`).
+repository and the Flutter package (`cycle_list`). Every user-visible name
+(Android label, web title and manifest, iOS bundle name, desktop window
+titles) is **LoopNotes**.
 
 ## Core concepts
 
@@ -49,6 +51,9 @@ Status: Implemented
 On launch the app loads saved data (DATA-04). Until loading completes the
 item list is empty, so View mode briefly shows its empty state.
 
+If saved data could not be read (DATA-07), a snackbar tells the user and names
+where the unreadable copy was kept.
+
 ### APP-04 Theme
 Status: Implemented
 
@@ -60,10 +65,21 @@ no dark mode or user-selectable theme.
 | Platform | State |
 | --- | --- |
 | Android | Primary target. App label **LoopNotes**, application ID `com.dillon.loopnotes`, launcher icon from `assets/icon/icon.png`. |
-| Web | Builds and runs; data stored in browser storage. Web manifest still says `cycle_list`. Import from file does not work (KI-04). |
+| Web | Builds and runs; data stored in browser storage. |
 | iOS, macOS, Windows, Linux | Flutter scaffolding present, not customised (no icons, default names). Not known to be tested. |
 
 ## Out of scope today
 
 Not supported in the current build: multiple loops, editing a note, search,
-reminders or notifications, cloud sync, undo, and automated tests.
+reminders or notifications, cloud sync and undo.
+
+## Code layout and tests
+
+| Path | Contents |
+| --- | --- |
+| `lib/src/models.dart` | `Note`, `ListItem`, `LoopData`: parsing, validation, JSON |
+| `lib/src/storage.dart` | File, browser and in-memory storage (DATA-05) |
+| `lib/src/loop_controller.dart` | All state changes; the UI only calls this |
+| `lib/src/format.dart` | Timestamp and count formatting |
+| `lib/main.dart` | Widgets and dialogs |
+| `test/` | Unit and widget tests, named after requirement IDs |

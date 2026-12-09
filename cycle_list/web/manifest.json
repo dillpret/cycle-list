@@ -1,11 +1,11 @@
 {
-    "name": "cycle_list",
-    "short_name": "cycle_list",
+    "name": "LoopNotes",
+    "short_name": "LoopNotes",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
     "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "description": "Rotate through a looped list and keep timestamped notes on each item.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
