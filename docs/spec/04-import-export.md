@@ -8,8 +8,8 @@ DATA-04.
 ### IO-01 Export via share sheet
 Status: Implemented
 
-Tapping **Export** builds the full JSON document (all items, notes and the
-active index) and opens the platform share sheet with that JSON as **plain
+Tapping **Export** builds the full JSON document (every list with its items,
+notes and active item, and the current list) and opens the platform share sheet with that JSON as **plain
 text**, with the subject *"Exported LoopNotes Data"*. The user chooses where
 to send it (email, notes app, clipboard and so on).
 
@@ -47,11 +47,11 @@ The text is parsed as the JSON document from DATA-04.
 Acceptance:
 - If parsing fails for any reason, nothing changes and a snackbar shows
   *"Failed to import data."*
-- If it parses, the app asks *"Replace all data?"*, saying how many items
-  will be replaced and how many are being imported, with **Cancel** and
-  **Replace**. **Cancel** changes nothing.
-- On **Replace**, **all** current items and notes are replaced by the
-  imported ones (no merge), using the rules in DATA-08 and DATA-10, the data
+- If it parses, the app shows an import dialog (IO-07) saying what was found,
+  with **Cancel**, **Replace everything** and **Add as new**. **Cancel**
+  changes nothing.
+- On **Replace everything**, **all** current lists, items and notes are
+  replaced by the imported ones (no merge), using the rules in DATA-08 and DATA-10, the data
   is saved, and a snackbar shows *"Import successful!"*
 
 ### IO-06 Round trip

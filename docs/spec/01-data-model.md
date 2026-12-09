@@ -29,8 +29,9 @@ item.
 ### DATA-03 App state
 Status: Implemented
 
-The persisted state is the ordered list of items plus `activeIndex`, the
-zero-based position of the active item in that list.
+The persisted state is the ordered set of lists and which list is current.
+Each list holds its items plus `activeIndex`, the zero-based position of its
+active item. See LIST-01 and DATA-11.
 
 ## Stored format
 
@@ -38,7 +39,9 @@ zero-based position of the active item in that list.
 Status: Implemented
 
 All state is stored as one JSON document. The same shape is used for local
-storage, export and import.
+storage, export and import. The current format is version 2, described in
+DATA-11. Version 1, below, is still read: it describes a single list, and
+its rules apply to each list in version 2.
 
 ```json
 {
@@ -86,8 +89,9 @@ in the order the changes happened.
 ### DATA-07 First run and unreadable data
 Status: Implemented
 
-On startup, if there is no saved data, the app starts with three seed items,
-**Item 1**, **Item 2** and **Item 3**, with no notes and the first one active.
+On startup, if there is no saved data, the app starts with one list named
+**My list** holding three seed items, **Item 1**, **Item 2** and **Item 3**,
+with no notes and the first one active.
 
 If saved data exists but cannot be parsed, the app first keeps an untouched
 copy of it (`loopnotes_data.unreadable-<millis>.json` next to the data file,
@@ -104,8 +108,8 @@ missing, not a number or outside the list is replaced with `0`.
 ### DATA-09 Schema version
 Status: Implemented
 
-Documents are written with `"version": 1`. Documents with no `version` are
-treated as version 1 (they come from older builds). A document with a higher
+Documents are written with `"version": 2`. Documents with no `version` are
+treated as version 1 (they come from older builds) and migrated (DATA-11). A document with a higher
 version than the app supports is rejected as unreadable, so an older app never
 silently drops fields it does not understand.
 

@@ -226,7 +226,7 @@ class _HomePageState extends State<HomePage> {
       return;
     }
 
-    final LoopData data;
+    final AppData data;
     try {
       data = LoopController.parse(text);
     } catch (e) {
@@ -235,16 +235,146 @@ class _HomePageState extends State<HomePage> {
       return;
     }
 
-    final ok = await _confirm(
-      title: 'Replace all data?',
-      body: 'Your current ${itemCountLabel(c.items.length)} and their notes '
-          'will be replaced with ${itemCountLabel(data.items.length)} from '
-          'the import.',
-      action: 'Replace',
+    final importedItems = data.lists.fold<int>(0, (n, l) => n + l.items.length);
+    final mode = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Import data'),
+        content: Text(
+          'Found ${listCountLabel(data.lists.length)} with '
+          '${itemCountLabel(importedItems)}. You can add them alongside your '
+          'current lists, or replace everything you have now '
+          '(${listCountLabel(c.lists.length)}).',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, 'replace'),
+            child: const Text('Replace everything'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, 'add'),
+            child: const Text('Add as new'),
+          ),
+        ],
+      ),
     );
-    if (!ok) return;
-    await c.replaceAll(data);
+    if (mode == null) return;
+    if (mode == 'add') {
+      await c.addLists(data);
+    } else {
+      await c.replaceAll(data);
+    }
     if (mounted) _snack('Import successful!');
+  }
+
+  Future<void> _newList() async {
+    final name = await _promptText(
+        title: 'New list', hint: 'List name', action: 'Create');
+    if (name != null) c.createList(name);
+  }
+
+  Future<void> _renameList() async {
+    final list = c.currentList;
+    if (list == null) return;
+    final name = await _promptText(
+      title: 'Rename list',
+      hint: 'List name',
+      action: 'Save',
+      initial: list.name,
+    );
+    if (name != null) c.renameList(list.id, name);
+  }
+
+  Future<void> _deleteList() async {
+    final list = c.currentList;
+    if (list == null) return;
+    if (c.lists.length <= 1) {
+      _snack("You can't delete your only list.");
+      return;
+    }
+    final ok = await _confirm(
+      title: 'Delete list?',
+      body: '"${list.name}" and its ${itemCountLabel(list.items.length)} '
+          '(with all their notes) will be deleted.',
+      action: 'Delete',
+    );
+    if (ok) c.deleteList(list.id);
+  }
+
+  /// Bottom sheet for switching, reordering and creating lists (LIST-02).
+  Future<void> _showListPicker() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (context) => ListenableBuilder(
+        listenable: c,
+        builder: (context, _) {
+          final lists = c.lists;
+          return SafeArea(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                  maxHeight: MediaQuery.sizeOf(context).height * 0.7),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Row(
+                      children: [
+                        Text('Lists',
+                            style: Theme.of(context).textTheme.titleLarge),
+                        const Spacer(),
+                        Text(listCountLabel(lists.length)),
+                      ],
+                    ),
+                  ),
+                  Flexible(
+                    child: ReorderableListView(
+                      shrinkWrap: true,
+                      buildDefaultDragHandles: false,
+                      onReorder: c.reorderList,
+                      children: [
+                        for (int i = 0; i < lists.length; i++)
+                          ListTile(
+                            key: ValueKey(lists[i].id),
+                            leading: Icon(lists[i].id == c.currentList?.id
+                                ? Icons.radio_button_checked
+                                : Icons.radio_button_unchecked),
+                            title: Text(lists[i].name),
+                            subtitle:
+                                Text(itemCountLabel(lists[i].items.length)),
+                            trailing: ReorderableDragStartListener(
+                              index: i,
+                              child: const Icon(Icons.drag_handle),
+                            ),
+                            onTap: () {
+                              c.selectList(lists[i].id);
+                              Navigator.pop(context);
+                            },
+                          ),
+                      ],
+                    ),
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.add),
+                    title: const Text('New list'),
+                    onTap: () {
+                      Navigator.pop(context);
+                      _newList();
+                    },
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
   }
 
   ///////// Screens /////////
@@ -253,7 +383,7 @@ class _HomePageState extends State<HomePage> {
     final item = c.activeItem;
     if (item == null) {
       return const Center(
-        child: Text('No items available. Please add items in manage mode.'),
+        child: Text('No items in this list. Add some in Manage.'),
       );
     }
     return Column(
@@ -427,7 +557,45 @@ class _HomePageState extends State<HomePage> {
                   '${c.recoveredUnreadableAs}.'));
         }
         return Scaffold(
-          appBar: AppBar(title: const Text('LoopNotes')),
+          appBar: AppBar(
+            title: InkWell(
+              key: const Key('list-picker'),
+              onTap: c.loaded ? _showListPicker : null,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(
+                      c.loaded ? c.currentListName : 'LoopNotes',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const Icon(Icons.arrow_drop_down),
+                ],
+              ),
+            ),
+            actions: [
+              PopupMenuButton<String>(
+                tooltip: 'List options',
+                onSelected: (v) => switch (v) {
+                  'new' => _newList(),
+                  'rename' => _renameList(),
+                  'delete' => _deleteList(),
+                  _ => null,
+                },
+                itemBuilder: (context) => [
+                  const PopupMenuItem(value: 'new', child: Text('New list')),
+                  const PopupMenuItem(
+                      value: 'rename', child: Text('Rename list')),
+                  PopupMenuItem(
+                    value: 'delete',
+                    enabled: c.lists.length > 1,
+                    child: const Text('Delete list'),
+                  ),
+                ],
+              ),
+            ],
+          ),
           body: _tab == 0 ? _buildViewScreen() : _buildManageScreen(),
           bottomNavigationBar: BottomNavigationBar(
             currentIndex: _tab,
