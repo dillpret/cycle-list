@@ -63,30 +63,6 @@ jobs:
           echo "build_number=$build_number" >> "$GITHUB_OUTPUT"
           echo "apk_name=loopnotes-${build_name}+${build_number}-${short_sha}.apk" >> "$GITHUB_OUTPUT"
 
-      - name: Set up release signing
-        id: signing
-        shell: bash
-        env:
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          # CI-02: sign with the release key when the secrets exist, else the debug key.
-          if [[ -n "$KEYSTORE_BASE64" ]]; then
-            echo "$KEYSTORE_BASE64" | base64 --decode > android/app/release.jks
-            cat > android/key.properties <<PROPS
-          storeFile=app/release.jks
-          storePassword=$KEYSTORE_PASSWORD
-          keyAlias=$KEY_ALIAS
-          keyPassword=$KEY_PASSWORD
-          PROPS
-            echo "signed_with=release key" >> "$GITHUB_OUTPUT"
-          else
-            echo "::warning::ANDROID_KEYSTORE_BASE64 is not set, so this APK is signed with a throwaway debug key. Installing a later build over it will fail."
-            echo "signed_with=debug key" >> "$GITHUB_OUTPUT"
-          fi
-
       - run: flutter pub get
 
       - name: Analyze
@@ -110,9 +86,13 @@ jobs:
       - name: Rename APK
         run: mv build/app/outputs/flutter-apk/app-release.apk "build/app/outputs/flutter-apk/${{ steps.version.outputs.apk_name }}"
 
-      - name: Remove signing files
-        if: always()
-        run: rm -f android/key.properties android/app/release.jks
+      - name: Check signature
+        shell: bash
+        run: |
+          # CI-02: the APK must be signed with the committed LoopNotes key.
+          bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$bt/apksigner" verify --print-certs "build/app/outputs/flutter-apk/${{ steps.version.outputs.apk_name }}" | tee signature.txt
+          grep -q "CN=LoopNotes" signature.txt
 
       - uses: actions/upload-artifact@v4
         with:
@@ -128,13 +108,13 @@ jobs:
             echo "### LoopNotes APK"
             echo "- File: \`${{ steps.version.outputs.apk_name }}\`"
             echo "- Version: ${{ steps.version.outputs.build_name }} (build ${{ steps.version.outputs.build_number }})"
-            echo "- Signed with: ${{ steps.signing.outputs.signed_with }}"
           } >> "$GITHUB_STEP_SUMMARY"
 
   release:
     name: Publish GitHub Release
     needs: build
-    if: github.ref_type == 'tag'
+    # CI-04: v* tags get a versioned release; pushes to master refresh "latest-build".
+    if: github.ref_type == 'tag' || (github.event_name == 'push' && github.ref == 'refs/heads/master')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -144,8 +124,26 @@ jobs:
           name: ${{ needs.build.outputs.apk_name }}
           path: dist
 
-      - uses: softprops/action-gh-release@v2
+      - name: Versioned release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
         with:
           files: dist/*.apk
           generate_release_notes: true
           prerelease: ${{ contains(github.ref_name, '-') }}
+
+      - name: Rolling latest-build release
+        if: github.ref_type != 'tag'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cp dist/*.apk dist/loopnotes-latest.apk
+          gh release view latest-build >/dev/null 2>&1 || \
+            gh release create latest-build --target "$GITHUB_SHA" --prerelease --latest=false \
+              --title "Latest master build" --notes "Rolling build of master."
+          # Point the tag at this commit, then replace the APK.
+          gh api -X PATCH "repos/$GH_REPO/git/refs/tags/latest-build" -f sha="$GITHUB_SHA" -F force=true >/dev/null
+          gh release upload latest-build dist/loopnotes-latest.apk --clobber
+          gh release edit latest-build --notes "Build ${GITHUB_RUN_NUMBER} of ${GITHUB_SHA::7} ($(date -u +%Y-%m-%dT%H:%MZ)). Download loopnotes-latest.apk."

@@ -11,3 +11,5 @@ GeneratedPluginRegistrant.java
 key.properties
 **/*.keystore
 **/*.jks
+# The personal signing key is committed on purpose (spec CI-02).
+!keystore/loopnotes.jks

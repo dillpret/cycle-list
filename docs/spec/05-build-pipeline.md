@@ -10,9 +10,8 @@ Workflow file: [`.github/workflows/android-apk.yml`](../../.github/workflows/and
 
 ## Changes to existing behaviour
 
-None for the app. The Android release build type now uses a release signing
-key when one is configured (CI-02); without it, it still uses the debug key as
-before.
+None for the app. Android builds (debug and release) are signed with a
+committed LoopNotes key instead of the machine's debug key (CI-02).
 
 ## Requirements
 
@@ -26,7 +25,7 @@ and builds a **release** APK with a pinned Flutter version.
 
 The APK is uploaded as a workflow artifact named
 `loopnotes-<version>+<build>-<sha>.apk` and kept for 30 days. The run's
-summary page shows the file name, version and which key signed it.
+summary page shows the file name and version.
 
 Acceptance:
 - Given a push to `master`, when the workflow finishes, an APK artifact is
@@ -36,23 +35,25 @@ Acceptance:
 - Given an analyzer error or a failing test, the run fails and no APK is
   uploaded.
 
-### CI-02 Release signing
+### CI-02 Fixed signing key
 Status: Implemented
 
-If the repository secret `ANDROID_KEYSTORE_BASE64` is set, the APK must be
-signed with that keystore, using `ANDROID_KEYSTORE_PASSWORD`,
-`ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`. The keystore and
-`key.properties` exist only during the run and are never committed.
+Every Android build, debug or release, local or CI, must be signed with the
+key in `cycle_list/android/keystore/loopnotes.jks` (alias and passwords
+`loopnotes`, set in `android/app/build.gradle`). The key is committed on
+purpose, as in Dillon's other personal apps: LoopNotes is not on the Play
+Store, so there is no secret setup, and every APK can install over the last.
 
-If the secret is not set, the APK is signed with the runner's debug key and
-the run shows a warning. Debug keys differ between runs, so such an APK
-cannot be installed over a previous one without uninstalling first (which
-deletes local data; export first, IO-01).
+CI checks the APK's signature and fails if it was not signed with the
+LoopNotes key (certificate `CN=LoopNotes`).
 
 Acceptance:
-- Given the four secrets are set, two APKs from different runs install over
-  each other and keep the app's data.
-- Given no secrets, the build still succeeds and shows the warning.
+- Given two APKs from different runs, installing the newer one over the older
+  keeps the app's data.
+- Given an APK signed with any other key, the run fails.
+
+Note: an APK built before this change was signed with a throwaway debug key.
+Moving from such a build needs one uninstall, so export first (IO-01).
 
 ### CI-03 Versioning
 Status: Implemented
@@ -67,7 +68,7 @@ Acceptance:
 - Given a push to `master` with pubspec version `1.0.0+1` on run 43, the APK
   reports version `1.0.0 (43)`.
 
-### CI-04 GitHub Release on tags
+### CI-04 GitHub Releases
 Status: Implemented
 
 When the workflow runs for a `v*` tag and the build succeeds, it must create a
@@ -75,9 +76,16 @@ GitHub Release for that tag with the APK attached and auto-generated release
 notes. Tags containing a `-` (for example `v1.2.0-beta.1`) are marked as
 pre-releases.
 
+On every push to `master`, a rolling pre-release named **Latest master build**
+(tag `latest-build`) is updated to that commit, with the APK attached as
+`loopnotes-latest.apk`. It is never marked as the repository's latest release,
+so the newest version tag stays the default download.
+
 Acceptance:
 - Given `git tag v1.2.0 && git push origin v1.2.0`, a release *v1.2.0*
   appears with `loopnotes-1.2.0+<run>-<sha>.apk` attached.
+- Given a push to `master`, the *Latest master build* release has that
+  build's APK and names its run number and commit.
 
 ## Data changes
 
@@ -85,10 +93,5 @@ None.
 
 ## Open questions
 
-- Should the release key be created now? Until it is, every CI APK is
-  debug-signed (CI-02). To set it up: `keytool -genkey -v -keystore
-  release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias loopnotes`,
-  then add `base64 -w0 release.jks` as `ANDROID_KEYSTORE_BASE64` plus the
-  three password and alias secrets.
 - Bumping the pinned Flutter version will likely need newer Android Gradle
   Plugin, Gradle and Kotlin versions in `cycle_list/android/`.
