@@ -114,3 +114,10 @@ items as full-width rows separated by hairlines: drag handle on the left,
 title, a second line with a list-coloured dot and *"Current"* for the active
 item and the note count if any, then edit and delete buttons. Items are
 reordered by dragging the handle.
+
+## Reference screenshots
+
+| | Light (Latte) | Dark (Mocha) |
+| --- | --- | --- |
+| View | ![](../screenshots/light_0.png) | ![](../screenshots/dark_0.png) |
+| Manage | ![](../screenshots/light_1.png) | ![](../screenshots/dark_1.png) |
