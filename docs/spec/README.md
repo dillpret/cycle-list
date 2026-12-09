@@ -19,6 +19,7 @@ spec stays honest about the current build.
 | [02-view-mode.md](02-view-mode.md) | The View tab: active item, cycling, notes |
 | [03-manage-mode.md](03-manage-mode.md) | The Manage tab: add, edit, delete, reorder items |
 | [04-import-export.md](04-import-export.md) | Backup and restore of all data |
+| [05-build-pipeline.md](05-build-pipeline.md) | GitHub Actions APK build, signing and releases |
 | [06-multiple-lists.md](06-multiple-lists.md) | Several named lists, switching, list management |
 | [07-google-drive-backup.md](07-google-drive-backup.md) | Sign in with Google, back up and restore via Drive |
 | [known-issues.md](known-issues.md) | Current behaviour that is probably unintended |
@@ -37,6 +38,7 @@ Every requirement has a stable ID: `AREA-NN`, for example `VIEW-03`.
 | `VIEW` | View mode |
 | `ITEM` | Manage mode (item management) |
 | `IO` | Import and export |
+| `CI` | Build pipeline |
 | `LIST` | Multiple lists |
 | `DRIVE` | Google Drive backup |
 | `KI` | Known issues |
