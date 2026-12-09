@@ -1,0 +1,72 @@
+# 02 View mode
+
+View mode is the default tab. It shows the active item and its notes.
+
+### VIEW-01 Empty loop
+Status: Implemented
+
+When there are no items, View mode shows only the message
+*"No items available. Please add items in manage mode."*
+
+### VIEW-02 Active item header
+Status: Implemented
+
+The active item's title is shown centred at the top in large text (24 pt),
+with **Previous** and **Next** buttons beneath it.
+
+### VIEW-03 Cycle to next item
+Status: Implemented
+
+Tapping **Next** makes the next item in list order active. From the last item
+it wraps to the first.
+
+Acceptance:
+- Given items [A, B, C] with B active, tapping Next makes C active.
+- Given C active, tapping Next makes A active.
+- With one item, tapping Next keeps it active.
+- The new active index is saved (DATA-06).
+
+### VIEW-04 Cycle to previous item
+Status: Implemented
+
+Tapping **Previous** makes the previous item active. From the first item it
+wraps to the last. Saved as in VIEW-03.
+
+### VIEW-05 Notes list
+Status: Implemented
+
+Below a divider, a **Notes** heading is shown with a **+** button on the
+right. Under it, the active item's notes are listed newest first. Each note
+shows:
+- its full text, wrapped;
+- its timestamp in local time in Dart's default `DateTime` format, for
+  example `2025-02-10 20:40:32.123456`;
+- a delete (bin) button.
+
+If the active item has no notes, the list area shows *"No notes yet."*
+
+The notes list scrolls; the header and buttons above it stay fixed.
+
+### VIEW-06 Add note
+Status: Implemented
+
+Tapping **+** next to Notes opens an **Add Note** dialog with a multi-line
+text field (focused) and **Cancel** / **Add** buttons.
+
+Acceptance:
+- **Add** with non-blank text trims it, creates a note stamped with the
+  current time, inserts it at the top of the active item's notes, saves, and
+  closes the dialog.
+- **Add** with blank text closes the dialog and adds nothing.
+- **Cancel** or tapping outside the dialog adds nothing.
+
+### VIEW-07 Delete note
+Status: Implemented
+
+Tapping a note's delete button removes that note from the active item
+immediately and saves. There is no confirmation and no undo.
+
+### VIEW-08 Notes cannot be edited
+Status: Implemented
+
+There is no way to change a note's text or timestamp after creation.

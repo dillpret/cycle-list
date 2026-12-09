@@ -1,0 +1,68 @@
+# 03 Manage mode
+
+Manage mode is for maintaining the loop. It shows **Export** and **Import**
+buttons at the top (see [04-import-export.md](04-import-export.md)), then the
+list of items.
+
+### ITEM-01 Item list
+Status: Implemented
+
+All items are shown in loop order as cards. Each card shows the item title
+and, on the right, an edit (pencil) button, a delete (bin) button and a drag
+handle.
+
+When there are no items the list area shows
+*"No items. Add some using the button below."*
+
+The active item is not highlighted in this list.
+
+### ITEM-02 Add item
+Status: Implemented
+
+The floating **+** button opens an **Add Item** dialog with a single-line text
+field (focused) and **Cancel** / **Add** buttons.
+
+Acceptance:
+- **Add** with non-blank text trims it and appends a new item to the **end**
+  of the loop, with a new ID (DATA-01) and no notes, then saves.
+- If the loop was empty, the new item becomes active.
+- Otherwise the active item does not change.
+- Blank text, **Cancel**, or tapping outside adds nothing.
+
+### ITEM-03 Rename item
+Status: Implemented
+
+The edit button opens an **Edit Item** dialog pre-filled with the current
+title, with **Cancel** / **Save** buttons.
+
+Acceptance:
+- **Save** with non-blank text trims it and replaces the title, then saves.
+  Notes and position are unchanged.
+- Blank text, **Cancel**, or tapping outside leaves the title unchanged.
+
+### ITEM-04 Delete item
+Status: Implemented
+
+The delete button removes the item and all of its notes immediately and saves.
+There is no confirmation and no undo.
+
+Effect on the active item (current behaviour, see KI-01):
+- If the active index is now past the end of the list, the first item becomes
+  active.
+- Otherwise the active **index** is left unchanged, so the active item may
+  silently change to a different item.
+
+### ITEM-05 Reorder items
+Status: Implemented
+
+Items can be reordered by long-press and drag (or by the drag handle on
+desktop/web). The new order is saved.
+
+The active item stays the same item after a reorder: its index is adjusted to
+follow it.
+
+Acceptance:
+- Given [A, B, C] with A active, dragging A to the end gives [B, C, A] with A
+  still active.
+- Given [A, B, C] with C active, dragging A to after B gives [B, A, C] with C
+  still active.
