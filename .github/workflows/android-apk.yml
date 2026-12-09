@@ -1,0 +1,151 @@
+# Builds the LoopNotes Android APK. Spec: docs/spec/05-build-pipeline.md
+name: Android APK
+
+on:
+  push:
+    branches: [master]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Pinned to the release the current pubspec.lock was resolved with
+  # (flutter >=3.27.0) and that supports AGP 8.2 / Gradle 8.3.
+  FLUTTER_VERSION: '3.27.4'
+
+jobs:
+  build:
+    name: Build APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: cycle_list
+    outputs:
+      apk_name: ${{ steps.version.outputs.apk_name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Work out version
+        id: version
+        shell: bash
+        run: |
+          # CI-03: build name comes from the tag (v1.2.3 -> 1.2.3) or pubspec;
+          # build number is the workflow run number so every APK can upgrade the last.
+          pubspec_name=$(grep -E '^version:' pubspec.yaml | sed -E 's/version:[[:space:]]*([^+]+).*/\1/')
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            build_name="${GITHUB_REF_NAME#v}"
+          else
+            build_name="$pubspec_name"
+          fi
+          build_number="$GITHUB_RUN_NUMBER"
+          short_sha="${GITHUB_SHA::7}"
+          echo "build_name=$build_name" >> "$GITHUB_OUTPUT"
+          echo "build_number=$build_number" >> "$GITHUB_OUTPUT"
+          echo "apk_name=loopnotes-${build_name}+${build_number}-${short_sha}.apk" >> "$GITHUB_OUTPUT"
+
+      - name: Set up release signing
+        id: signing
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          # CI-02: sign with the release key when the secrets exist, else the debug key.
+          if [[ -n "$KEYSTORE_BASE64" ]]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > android/app/release.jks
+            cat > android/key.properties <<PROPS
+          storeFile=app/release.jks
+          storePassword=$KEYSTORE_PASSWORD
+          keyAlias=$KEY_ALIAS
+          keyPassword=$KEY_PASSWORD
+          PROPS
+            echo "signed_with=release key" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::ANDROID_KEYSTORE_BASE64 is not set, so this APK is signed with a throwaway debug key. Installing a later build over it will fail."
+            echo "signed_with=debug key" >> "$GITHUB_OUTPUT"
+          fi
+
+      - run: flutter pub get
+
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      - name: Test
+        shell: bash
+        run: |
+          if find test -name '*_test.dart' 2>/dev/null | grep -q .; then
+            flutter test
+          else
+            echo "No tests yet, skipping."
+          fi
+
+      - name: Build release APK
+        run: >
+          flutter build apk --release
+          --build-name=${{ steps.version.outputs.build_name }}
+          --build-number=${{ steps.version.outputs.build_number }}
+
+      - name: Rename APK
+        run: mv build/app/outputs/flutter-apk/app-release.apk "build/app/outputs/flutter-apk/${{ steps.version.outputs.apk_name }}"
+
+      - name: Remove signing files
+        if: always()
+        run: rm -f android/key.properties android/app/release.jks
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.version.outputs.apk_name }}
+          path: cycle_list/build/app/outputs/flutter-apk/${{ steps.version.outputs.apk_name }}
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Summary
+        shell: bash
+        run: |
+          {
+            echo "### LoopNotes APK"
+            echo "- File: \`${{ steps.version.outputs.apk_name }}\`"
+            echo "- Version: ${{ steps.version.outputs.build_name }} (build ${{ steps.version.outputs.build_number }})"
+            echo "- Signed with: ${{ steps.signing.outputs.signed_with }}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build.outputs.apk_name }}
+          path: dist
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.apk
+          generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
