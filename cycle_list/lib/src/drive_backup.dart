@@ -1,182 +1,239 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:google_sign_in/google_sign_in.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'drive_api.dart';
-import 'drive_config.dart';
+import 'backup_file.dart';
 import 'loop_controller.dart';
 
-const driveScopes = ['https://www.googleapis.com/auth/drive.file'];
+typedef TimerFactory = Timer Function(Duration, void Function());
 
-/// Google account access, behind an interface so tests can fake it.
-abstract class DriveAuth {
-  /// Whether Drive backup can be offered on this platform and build.
-  bool get supported;
+enum BackupState { notLinked, upToDate, pending, running, error }
 
-  /// Prepares sign-in. Returns the email if already signed in.
-  Future<String?> init();
-
-  /// Interactive sign-in. Returns the email.
-  Future<String> signIn();
-
-  Future<void> signOut();
-
-  /// An access token for [driveScopes], or null if one can't be had without
-  /// [interactive] prompting.
-  Future<String?> accessToken({required bool interactive});
-}
-
-class GoogleDriveAuth implements DriveAuth {
-  GoogleSignInAccount? _user;
-
-  @override
-  bool get supported =>
-      googleServerClientId.isNotEmpty &&
-      !kIsWeb &&
-      defaultTargetPlatform == TargetPlatform.android;
-
-  @override
-  Future<String?> init() async {
-    await GoogleSignIn.instance
-        .initialize(serverClientId: googleServerClientId);
-    try {
-      _user = await GoogleSignIn.instance.attemptLightweightAuthentication();
-    } catch (e) {
-      debugPrint('Silent Google sign-in failed: $e');
-    }
-    return _user?.email;
-  }
-
-  @override
-  Future<String> signIn() async {
-    _user = await GoogleSignIn.instance.authenticate(scopeHint: driveScopes);
-    // Ask for Drive access straight away, while the user is here.
-    await _user!.authorizationClient.authorizeScopes(driveScopes);
-    return _user!.email;
-  }
-
-  @override
-  Future<void> signOut() async {
-    _user = null;
-    await GoogleSignIn.instance.disconnect();
-  }
-
-  @override
-  Future<String?> accessToken({required bool interactive}) async {
-    final client = _user?.authorizationClient;
-    if (client == null) return null;
-    final silent = await client.authorizationForScopes(driveScopes);
-    if (silent != null) return silent.accessToken;
-    if (!interactive) return null;
-    return (await client.authorizeScopes(driveScopes)).accessToken;
-  }
-}
-
-/// State and actions for Google Drive backup (07-google-drive-backup.md).
+/// Google Drive backup through one linked file (07-google-drive-backup.md).
+///
+/// The user picks or creates a backup file once with the system file picker.
+/// After that the app overwrites it with the full JSON document a short while
+/// after each change, and straight away when the app goes to the background.
 class DriveBackupController extends ChangeNotifier {
   DriveBackupController(
     this._loop, {
-    DriveAuth? auth,
-    DriveApi Function(Future<String> Function() token)? apiFactory,
-  })  : _auth = auth ?? GoogleDriveAuth(),
-        _apiFactory = apiFactory ?? ((t) => DriveApi(t));
+    BackupFileBridge? bridge,
+    TimerFactory? timer,
+    DateTime Function()? now,
+  })  : _bridge = bridge ?? AndroidBackupFileBridge(),
+        _timer = timer ?? Timer.new,
+        _now = now ?? DateTime.now;
 
-  static const _lastBackupKey = 'drive_last_backup';
-  static const _autoKey = 'drive_auto_backup';
+  static const fileName = 'LoopNotes backup.json';
+
+  /// Wait this long after the last change before backing up (DRIVE-03).
+  static const debounce = Duration(minutes: 2);
+  static const _prefsKey = 'drive_backup';
 
   final LoopController _loop;
-  final DriveAuth _auth;
-  final DriveApi Function(Future<String> Function() token) _apiFactory;
+  final BackupFileBridge _bridge;
+  final TimerFactory _timer;
+  final DateTime Function() _now;
 
-  bool get supported => _auth.supported;
-  String? email;
+  LinkedFile? file;
   DateTime? lastBackupAt;
-  bool autoBackup = true;
-  bool busy = false;
-  int _backedUpRevision = 0;
+  bool running = false;
+  bool _dirty = false;
+  int _seenRevision = 0;
+  Timer? _pendingTimer;
 
-  bool get signedIn => email != null;
+  /// Why the last backup failed, or null.
+  String? error;
+
+  /// The linked file could not be opened any more (DRIVE-06).
+  bool unreachable = false;
+
+  bool get available => _bridge.available;
+  bool get linked => file != null;
+  bool get pending => _dirty;
+
+  BackupState get state {
+    if (!linked) return BackupState.notLinked;
+    if (running) return BackupState.running;
+    if (error != null) return BackupState.error;
+    return _dirty ? BackupState.pending : BackupState.upToDate;
+  }
 
   Future<void> init() async {
-    if (!supported) return;
-    final prefs = await SharedPreferences.getInstance();
-    final last = prefs.getString(_lastBackupKey);
-    lastBackupAt = last == null ? null : DateTime.tryParse(last);
-    autoBackup = prefs.getBool(_autoKey) ?? true;
-    _backedUpRevision = _loop.revision;
-    try {
-      email = await _auth.init();
-    } catch (e) {
-      debugPrint('Google sign-in unavailable: $e');
+    if (!available) return;
+    final raw = (await SharedPreferences.getInstance()).getString(_prefsKey);
+    if (raw != null) {
+      try {
+        final json = jsonDecode(raw) as Map<String, dynamic>;
+        file = LinkedFile.fromJson(json['file']);
+        final last = json['lastBackupAt'];
+        lastBackupAt = last is String ? DateTime.tryParse(last) : null;
+        _dirty = json['dirty'] == true;
+      } catch (e) {
+        debugPrint('Ignoring unreadable backup settings: $e');
+      }
     }
+    _seenRevision = _loop.revision;
+    _loop.addListener(_onDataChanged);
+    if (_dirty) _schedule();
     notifyListeners();
   }
 
-  Future<void> signIn() => _run(() async {
-        email = await _auth.signIn();
-      });
-
-  Future<void> signOut() => _run(() async {
-        await _auth.signOut();
-        email = null;
-      });
-
-  Future<void> setAutoBackup(bool value) async {
-    autoBackup = value;
-    notifyListeners();
-    await (await SharedPreferences.getInstance()).setBool(_autoKey, value);
+  @override
+  void dispose() {
+    _loop.removeListener(_onDataChanged);
+    _pendingTimer?.cancel();
+    super.dispose();
   }
 
-  /// Uploads the current data (DRIVE-03).
-  Future<void> backupNow() => _run(() => _backup(interactive: true));
-
-  /// Downloads the backup's JSON, or null if there is no backup (DRIVE-04).
-  Future<String?> fetchBackup() async {
-    String? result;
-    await _run(() async {
-      final api = _api(interactive: true);
-      final file = await api.findBackup();
-      result = file == null ? null : await api.download(file);
-    });
-    return result;
-  }
-
-  /// Called when the app goes to the background (DRIVE-05).
-  Future<void> onAppPaused() async {
-    if (!supported || !signedIn || !autoBackup || busy) return;
-    if (_loop.revision == _backedUpRevision) return;
-    try {
-      await _run(() => _backup(interactive: false));
-    } catch (e) {
-      debugPrint('Automatic backup failed: $e');
-    }
-  }
-
-  DriveApi _api({required bool interactive}) => _apiFactory(() async {
-        final token = await _auth.accessToken(interactive: interactive);
-        if (token == null) throw StateError('Google Drive access is needed');
-        return token;
-      });
-
-  Future<void> _backup({required bool interactive}) async {
-    final revision = _loop.revision;
-    await _api(interactive: interactive).upload(_loop.exportJson());
-    _backedUpRevision = revision;
-    lastBackupAt = DateTime.now();
-    await (await SharedPreferences.getInstance())
-        .setString(_lastBackupKey, lastBackupAt!.toIso8601String());
-  }
-
-  Future<void> _run(Future<void> Function() action) async {
-    busy = true;
-    notifyListeners();
-    try {
-      await action();
-    } finally {
-      busy = false;
+  void _onDataChanged() {
+    if (_loop.revision == _seenRevision) return;
+    _seenRevision = _loop.revision;
+    if (!linked) return;
+    if (!_dirty) {
+      _dirty = true;
+      _save();
       notifyListeners();
     }
+    _schedule();
+  }
+
+  void _schedule() {
+    _pendingTimer?.cancel();
+    _pendingTimer = _timer(debounce, () => backupNow());
+  }
+
+  /// Creates a new backup file and writes the first backup (DRIVE-02).
+  /// Returns false if the user cancelled the picker.
+  Future<bool> createFile() async {
+    final picked = await _bridge.create(fileName);
+    if (picked == null) return false;
+    await _link(picked);
+    await backupNow();
+    return true;
+  }
+
+  /// Lets the user pick an existing file. Returns the file and its contents
+  /// without linking it yet, or null if cancelled (DRIVE-02).
+  Future<(LinkedFile, String)?> pickExisting() async {
+    final picked = await _bridge.open();
+    if (picked == null) return null;
+    String text;
+    try {
+      text = await _bridge.read(picked.uri);
+    } on BackupFileException {
+      text = '';
+    }
+    return (picked, text);
+  }
+
+  /// Links a file returned by [pickExisting]. When [backUpNow] is true the
+  /// current data is written to it straight away.
+  Future<void> adopt(LinkedFile picked, {required bool backUpNow}) async {
+    await _link(picked);
+    if (backUpNow) {
+      await backupNow();
+    }
+  }
+
+  Future<void> _link(LinkedFile picked) async {
+    final old = file;
+    if (old != null && old.uri != picked.uri) {
+      await _bridge.release(old.uri).catchError((_) {});
+    }
+    file = picked;
+    error = null;
+    unreachable = false;
+    _dirty = true;
+    await _save();
+    notifyListeners();
+  }
+
+  /// Writes the current data to the linked file and reads it back to check
+  /// it (DRIVE-04). Never throws: failures are reported through [error].
+  /// Returns true on success.
+  Future<bool> backupNow() async {
+    final target = file;
+    if (target == null) return false;
+    if (running) return false;
+    _pendingTimer?.cancel();
+    running = true;
+    notifyListeners();
+    final revision = _loop.revision;
+    final json = _loop.exportJson();
+    try {
+      await _bridge.write(target.uri, json);
+      final back = await _bridge.read(target.uri);
+      if (back != json) {
+        throw BackupFileException('EIO', 'Read-back did not match');
+      }
+      lastBackupAt = _now();
+      error = null;
+      unreachable = false;
+      _dirty = _loop.revision != revision;
+      return true;
+    } on BackupFileException catch (e) {
+      debugPrint('Backup failed: $e');
+      unreachable = e.unreachable;
+      error = e.unreachable
+          ? 'Backup file not reachable'
+          : 'Could not write the backup file';
+      _dirty = true;
+      return false;
+    } finally {
+      running = false;
+      await _save();
+      notifyListeners();
+      if (_dirty && error == null) _schedule();
+    }
+  }
+
+  /// The app went to the background (DRIVE-03).
+  Future<void> onAppPaused() async {
+    if (linked && _dirty && !running) await backupNow();
+  }
+
+  /// Reads the linked file for a restore (DRIVE-05). Throws
+  /// [BackupFileException] if it can't be read.
+  Future<String> readLinked() async {
+    final target = file;
+    if (target == null) throw BackupFileException('ENOENT', 'Not linked');
+    try {
+      return await _bridge.read(target.uri);
+    } on BackupFileException catch (e) {
+      if (e.unreachable) {
+        unreachable = true;
+        error = 'Backup file not reachable';
+        notifyListeners();
+      }
+      rethrow;
+    }
+  }
+
+  /// Stops backing up and forgets the file (DRIVE-06). The file itself stays.
+  Future<void> unlink() async {
+    final old = file;
+    _pendingTimer?.cancel();
+    file = null;
+    error = null;
+    unreachable = false;
+    _dirty = false;
+    lastBackupAt = null;
+    await _save();
+    notifyListeners();
+    if (old != null) await _bridge.release(old.uri).catchError((_) {});
+  }
+
+  Future<void> _save() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+        _prefsKey,
+        jsonEncode({
+          'file': file?.toJson(),
+          'lastBackupAt': lastBackupAt?.toIso8601String(),
+          'dirty': _dirty,
+        }));
   }
 }
