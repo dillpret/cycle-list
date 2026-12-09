@@ -6,8 +6,8 @@ its notes.
 ### VIEW-01 Empty loop
 Status: Implemented
 
-When the current list has no items, View mode shows only the message
-*"No items in this list. Add some in Manage."*
+When the current list has no items, View mode shows the empty state in
+DESIGN-06.
 
 ### VIEW-02 Active item header
 Status: Implemented
@@ -39,7 +39,8 @@ wraps to the last. Saved as in VIEW-03.
 ### VIEW-05 Notes list
 Status: Implemented
 
-Below a divider, a **Notes** heading is shown with a **+** button on the
+Below the buttons, a **Notes** heading (with the note count) is shown with an
+**Add note** button on the
 right. Under it, the active item's notes are listed newest first. Each note
 shows:
 - its full text, wrapped and selectable (VIEW-09);
@@ -47,14 +48,15 @@ shows:
   `2025-02-10 20:40` (no seconds or fractions);
 - a copy button and a delete (bin) button.
 
-If the active item has no notes, the list area shows *"No notes yet."*
+If the active item has no notes, the notes area shows the hint in DESIGN-06.
+Layout and styling: DESIGN-05 and DESIGN-07.
 
-The notes list scrolls; the header and buttons above it stay fixed.
+The whole View screen, including the header and buttons, scrolls together.
 
 ### VIEW-06 Add note
 Status: Implemented
 
-Tapping **+** next to Notes opens an **Add Note** dialog with a multi-line
+Tapping **Add note** opens an **Add Note** dialog with a multi-line
 text field (focused) and **Cancel** / **Add** buttons.
 
 Acceptance:
