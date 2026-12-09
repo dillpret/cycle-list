@@ -44,8 +44,8 @@ Acceptance:
 ### APP-02 Floating add button in Manage mode only
 Status: Implemented
 
-A floating action button with a **+** icon is shown only while the Manage tab
-is selected. Tapping it opens the Add Item dialog (ITEM-02).
+An extended floating button labelled **Add item** is shown only while the
+Manage tab is selected. Tapping it opens the Add Item dialog (ITEM-02).
 
 ### APP-03 Load data on startup
 Status: Implemented
@@ -57,10 +57,9 @@ If saved data could not be read (DATA-07), a snackbar tells the user and names
 where the unreadable copy was kept.
 
 ### APP-04 Theme
-Status: Implemented
+Status: Removed
 
-The app uses the default Material theme with a blue primary swatch. There is
-no dark mode or user-selectable theme.
+Replaced by 08-design.md (Catppuccin Latte and Mocha, DESIGN-01 to DESIGN-04).
 
 ## Platforms
 

@@ -21,6 +21,7 @@ spec stays honest about the current build.
 | [04-import-export.md](04-import-export.md) | Backup and restore of all data |
 | [06-multiple-lists.md](06-multiple-lists.md) | Several named lists, switching, list management |
 | [07-google-drive-backup.md](07-google-drive-backup.md) | Sign in with Google, back up and restore via Drive |
+| [08-design.md](08-design.md) | Catppuccin themes, type, layout and motion |
 | [known-issues.md](known-issues.md) | Current behaviour that is probably unintended |
 | [_feature-template.md](_feature-template.md) | Template for new feature specs |
 
@@ -39,6 +40,7 @@ Every requirement has a stable ID: `AREA-NN`, for example `VIEW-03`.
 | `IO` | Import and export |
 | `LIST` | Multiple lists |
 | `DRIVE` | Google Drive backup |
+| `DESIGN` | Visual design |
 | `KI` | Known issues |
 
 New feature areas get a new prefix (for example `TAG` or `REM`) and their own

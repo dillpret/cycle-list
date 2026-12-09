@@ -7,14 +7,14 @@ list of items.
 ### ITEM-01 Item list
 Status: Implemented
 
-All items are shown in loop order as cards. Each card shows the item title
-and, on the right, an edit (pencil) button, a delete (bin) button and a drag
-handle.
+All items are shown in loop order as rows. Each row shows a drag handle on
+the left, the item title (with a *"Current"* marker on the active item and
+its note count), and edit and delete buttons on the right.
 
 When there are no items the list area shows
-*"No items. Add some using the button below."*
+*"No items yet. Tap Add item to start this list."* Layout: DESIGN-08.
 
-The active item is not highlighted in this list.
+The active item is shown in bold with the *"Current"* marker.
 
 ### ITEM-06 Item count
 Status: Implemented
@@ -63,8 +63,8 @@ Effect on the active item:
 ### ITEM-05 Reorder items
 Status: Implemented
 
-Items can be reordered by long-press and drag (or by the drag handle on
-desktop/web). The new order is saved.
+Items are reordered by dragging the handle on the left of each row. The new
+order is saved.
 
 The active item stays the same item after a reorder: its index is adjusted to
 follow it.
