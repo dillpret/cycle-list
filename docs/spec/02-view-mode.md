@@ -12,7 +12,10 @@ When there are no items, View mode shows only the message
 Status: Implemented
 
 The active item's title is shown centred at the top in large text (24 pt),
-with **Previous** and **Next** buttons beneath it.
+with **Previous** and **Next** buttons beneath it. The two buttons are the
+same width and together span the content width, with **Previous** (left
+chevron) on the left and **Next** (right chevron, after the label) on the
+right.
 
 ### VIEW-03 Cycle to next item
 Status: Implemented
@@ -38,10 +41,10 @@ Status: Implemented
 Below a divider, a **Notes** heading is shown with a **+** button on the
 right. Under it, the active item's notes are listed newest first. Each note
 shows:
-- its full text, wrapped;
-- its timestamp in local time in Dart's default `DateTime` format, for
-  example `2025-02-10 20:40:32.123456`;
-- a delete (bin) button.
+- its full text, wrapped and selectable (VIEW-09);
+- its timestamp in local time as `YYYY-MM-DD HH:MM`, for example
+  `2025-02-10 20:40` (no seconds or fractions);
+- a copy button and a delete (bin) button.
 
 If the active item has no notes, the list area shows *"No notes yet."*
 
@@ -63,10 +66,17 @@ Acceptance:
 ### VIEW-07 Delete note
 Status: Implemented
 
-Tapping a note's delete button removes that note from the active item
-immediately and saves. There is no confirmation and no undo.
+Tapping a note's delete button asks *"Delete note?"* with **Cancel** and
+**Delete**. Only **Delete** removes the note and saves. There is no undo.
 
 ### VIEW-08 Notes cannot be edited
 Status: Implemented
 
 There is no way to change a note's text or timestamp after creation.
+
+### VIEW-09 Copy note text
+Status: Implemented
+
+Note text can be selected (long-press or drag) and copied with the platform's
+usual selection menu. Each note also has a copy button that puts the whole
+note text on the clipboard and shows *"Note copied"*.

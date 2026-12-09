@@ -16,6 +16,13 @@ When there are no items the list area shows
 
 The active item is not highlighted in this list.
 
+### ITEM-06 Item count
+Status: Implemented
+
+Between the Export/Import buttons and the list, Manage mode shows how many
+items are in the loop: *"0 items"*, *"1 item"*, *"5 items"*. It updates as
+items are added or deleted.
+
 ### ITEM-02 Add item
 Status: Implemented
 
@@ -43,14 +50,15 @@ Acceptance:
 ### ITEM-04 Delete item
 Status: Implemented
 
-The delete button removes the item and all of its notes immediately and saves.
-There is no confirmation and no undo.
+The delete button asks *"Delete item?"*, naming the item and how many notes
+will go with it, with **Cancel** and **Delete**. Only **Delete** removes the
+item and its notes and saves. There is no undo.
 
-Effect on the active item (current behaviour, see KI-01):
-- If the active index is now past the end of the list, the first item becomes
-  active.
-- Otherwise the active **index** is left unchanged, so the active item may
-  silently change to a different item.
+Effect on the active item:
+- Deleting an item other than the active one leaves the same item active.
+- Deleting the active item makes the next item active, wrapping to the first
+  if it was last.
+- Deleting the only item leaves the loop empty.
 
 ### ITEM-05 Reorder items
 Status: Implemented

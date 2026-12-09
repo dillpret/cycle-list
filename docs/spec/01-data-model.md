@@ -9,7 +9,7 @@ An item has:
 
 | Field | Type | Notes |
 | --- | --- | --- |
-| `id` | string | Unique within the loop. New items use the creation time in milliseconds since epoch. Seed items use `"1"`, `"2"`, `"3"`. Used as the widget key when reordering. |
+| `id` | string | Unique within the loop (DATA-10). New items use the creation time in milliseconds since epoch, bumped if needed to stay unique. Seed items use `"1"`, `"2"`, `"3"`. Used as the widget key when reordering. |
 | `title` | string | Non-empty after trimming whitespace. |
 | `notes` | list of Note | Newest first. May be empty. |
 
@@ -42,6 +42,7 @@ storage, export and import.
 
 ```json
 {
+  "version": 1,
   "activeIndex": 0,
   "items": [
     {
@@ -62,14 +63,15 @@ Rules:
   to an empty list if absent.
 - `id`, `title`, `text` and `timestamp` are required. If any is missing or
   malformed, the whole document fails to parse.
-- There is no schema version field. Adding one is recommended before the
-  format changes (see known-issues.md, KI-10).
+- `version` is described in DATA-09.
 
 ### DATA-05 Where data is stored
 Status: Implemented
 
 - **Android, iOS and desktop:** a file named `loopnotes_data.json` in the
-  app's documents directory.
+  app's documents directory. It is written to `loopnotes_data.json.tmp`
+  first and then renamed, so an interrupted save cannot leave a half-written
+  file.
 - **Web:** browser storage via `shared_preferences`, under the key
   `loopnotes_data`.
 
@@ -78,18 +80,40 @@ Status: Implemented
 
 The whole document is rewritten after every state change: cycling, adding,
 editing, deleting or reordering items, adding or deleting notes, and import.
-There is no explicit save action and no debouncing.
+There is no explicit save action and no debouncing. Saves run one at a time
+in the order the changes happened.
 
 ### DATA-07 First run and unreadable data
 Status: Implemented
 
-On startup, if there is no saved data, or the saved data cannot be parsed, the
-app starts with three seed items, **Item 1**, **Item 2** and **Item 3**, with
-no notes and the first one active. The seed state is not saved until the next
-change, at which point it overwrites whatever was stored (KI-06).
+On startup, if there is no saved data, the app starts with three seed items,
+**Item 1**, **Item 2** and **Item 3**, with no notes and the first one active.
+
+If saved data exists but cannot be parsed, the app first keeps an untouched
+copy of it (`loopnotes_data.unreadable-<millis>.json` next to the data file,
+or the browser storage key `loopnotes_data.unreadable-<millis>` on web), then
+starts with the seed items and tells the user where the copy is (APP-03). The
+copy can be restored with Import.
 
 ### DATA-08 Active index on load
 Status: Implemented
 
-On startup `activeIndex` is taken from saved data as-is, without checking that
-it is within the list (KI-07). On import it is checked (IO-05).
+Whenever a document is read (startup or import), an `activeIndex` that is
+missing, not a number or outside the list is replaced with `0`.
+
+### DATA-09 Schema version
+Status: Implemented
+
+Documents are written with `"version": 1`. Documents with no `version` are
+treated as version 1 (they come from older builds). A document with a higher
+version than the app supports is rejected as unreadable, so an older app never
+silently drops fields it does not understand.
+
+When the format changes, bump the version and add a migration from each older
+version.
+
+### DATA-10 Unique item IDs
+Status: Implemented
+
+When a document is read, any item whose `id` repeats an earlier item's gets a
+suffix (`-1`, `-2`, …) until it is unique. The first occurrence keeps its ID.

@@ -26,17 +26,18 @@ Tapping **Import** opens an **Import Data** dialog with three options:
 does nothing.
 
 ### IO-03 Import from file
-Status: Implemented (not on web, KI-04)
+Status: Implemented
 
 **From File** opens the system file picker filtered to `.json` files and reads
-the chosen file as text. If the user cancels the picker, the import stops with
+the chosen file's contents as UTF-8 text. This works on every platform,
+including web. If the user cancels the picker, the import stops with
 *"No valid data found to import."*
 
 ### IO-04 Import from clipboard
 Status: Implemented
 
-**From Clipboard** reads plain text from the clipboard. If it is empty, the
-import stops with *"No valid data found to import."*
+**From Clipboard** reads plain text from the clipboard. If there is no text
+or it is blank, the import stops with *"No valid data found to import."*
 
 ### IO-05 Apply imported data
 Status: Implemented
@@ -44,13 +45,14 @@ Status: Implemented
 The text is parsed as the JSON document from DATA-04.
 
 Acceptance:
-- On success, **all** current items and notes are replaced by the imported
-  ones (no merge), the active index is taken from the file if it is within
-  range or set to 0 otherwise, the data is saved, and a snackbar shows
-  *"Import successful!"*
-- There is no confirmation before existing data is replaced.
 - If parsing fails for any reason, nothing changes and a snackbar shows
   *"Failed to import data."*
+- If it parses, the app asks *"Replace all data?"*, saying how many items
+  will be replaced and how many are being imported, with **Cancel** and
+  **Replace**. **Cancel** changes nothing.
+- On **Replace**, **all** current items and notes are replaced by the
+  imported ones (no merge), using the rules in DATA-08 and DATA-10, the data
+  is saved, and a snackbar shows *"Import successful!"*
 
 ### IO-06 Round trip
 Status: Implemented
